@@ -121,6 +121,8 @@ Read `$UA_DIR/tmp/ua-file-extract-results-<batchIndex>.json`. The output format 
 
 **Check extraction outcomes.** Require exit code 0 and a result from this invocation. `analysisStatus: partial` includes `failures` with `stage`, `filePath`, and the parser's error message. Retain successful results and report failed files to the orchestrator. Do not emit nodes for failed files. `filesSkipped` contains readable files without a registered parser; analyze those through direct source reading. Read failures stop extraction because the scanned source snapshot is unavailable. `scriptCompleted` only confirms the script finished; it does not establish complete analysis coverage.
 
+**Top-level segments (`topLevel`).** For code files the script may include a `topLevel` array: runs of module-scope code that sit between functions/classes, e.g. `{"kind": "guard", "startLine": 40, "endLine": 44, "calls": ["main"], "text": "if __name__ == \"__main__\":"}`. `kind` is one of `statement` (executable glue/side effects), `config` (assignments, constants, wiring such as `app = Flask(__name__)`), `guard` (entry-point guard: `if __name__ == "__main__":` / `if (require.main === module)`), or `iife` (immediately-invoked function). Do **not** create separate nodes for segments. Fold them into the **file node's** `summary` and `tags`: say what the file does when run or imported (e.g. "Entry point: parses CLI args and calls `main()`", "Configures the Express app and mounts routers"). Add the tag `entry-point` when a `guard` segment exists, and treat `calls` as file-scope calls (same as the `"<file>"` caller in `callGraph`).
+
 **Non-code structural fields.** For `config`, `docs`, `data`, `infra`, and `markup` files, the script may also populate any of the following arrays. Treat each entry as a potential sub-file node and emit a corresponding `<prefix>:<path>:<name>` node in your output if it meets the significance filter:
 
 | Field | Source files | Sub-node prefix to emit | Notes |
@@ -266,6 +268,8 @@ Using the script's structural data and file categories, create edges:
 | `contains` | File contains a function or class node you created (use for ALL function/class nodes) | `1.0` | `forward` |
 | `imports` | File imports from another project file (use `batchImportData[filePath]` from input JSON — external imports already filtered out) | `0.7` | `forward` |
 | `calls` | A function in this file calls a function in another file (infer from imports + function names when confident) | `0.8` | `forward` |
+
+**File-scope callers.** A `callGraph` entry whose `caller` is the literal `"<file>"` is a call made at module/file scope (top-level statements, `if __name__ == "__main__":` blocks, IIFEs, anonymous callbacks outside any named function). Never create a function node named `<file>`; use the file node itself (`file:<path>`) as the edge source.
 | `inherits` | A class extends another class in the project | `0.9` | `forward` |
 | `implements` | A class implements an interface in the project | `0.9` | `forward` |
 | `exports` | File exports a function or class node you created (only for exported items — use IN ADDITION to `contains`, not instead of it) | `0.8` | `forward` |
